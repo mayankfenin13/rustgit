@@ -37,7 +37,7 @@ enum Kind {
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
-    println!("Logs will appear here");
+    // println!("Logs will appear here");
 
     match args.command {
         // init command 
