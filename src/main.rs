@@ -26,6 +26,7 @@ use hex;
 use std::path::PathBuf;
 
 
+
 #[derive(Debug,Subcommand)]
 enum Command {
     Init,
@@ -256,6 +257,30 @@ fn main() -> anyhow::Result<()> {
     }
 
     Command::WriteTree => {
+
+        fn mode_string(meta: &fs::Metadata) -> &'static str {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if meta.is_dir() {
+                    "040000"
+                } else if (meta.permissions().mode() & 0o111) != 0 {
+                    "100755"
+                } else {
+                    "100644"
+                }
+            }
+
+            #[cfg(not(unix))]
+            {
+                // On Windows: no execute bits exist — assume regular file or dir
+                if meta.is_dir() {
+                    "040000"
+                } else {
+                    "100644"
+                }
+            }
+        }
         fn write_tree(path:&Path) -> anyhow::Result<Option<[u8;20]>>{
             let mut dir = fs::read_dir(path).with_context(|| format!("open directory {}",path.display()))?;
             let mut entries = Vec::new();
@@ -306,17 +331,7 @@ fn main() -> anyhow::Result<()> {
                 if file_name == ".git" {
                     continue;
                 } 
-
-                let mode = if meta.is_dir() {
-                    "40000"
-                } else if meta.is_symlink() {
-                    "120000"
-                } else if (0o111) != 0 {
-                    "10075"
-                } else {
-                    "100644"
-                };
-
+                let mode = mode_string(&meta);
                 let path = entry.path();
                 let hash = if meta.is_dir(){
                     let Some(hash) = write_tree(&path)? else {
