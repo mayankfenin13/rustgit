@@ -263,7 +263,7 @@ fn main() -> anyhow::Result<()> {
             {
                 use std::os::unix::fs::PermissionsExt;
                 if meta.is_dir() {
-                    "040000"
+                    "40000"
                 } else if (meta.permissions().mode() & 0o111) != 0 {
                     "100755"
                 } else {
@@ -275,7 +275,7 @@ fn main() -> anyhow::Result<()> {
             {
                 // On Windows: no execute bits exist — assume regular file or dir
                 if meta.is_dir() {
-                    "040000"
+                    "40000"
                 } else {
                     "100644"
                 }
