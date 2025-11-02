@@ -30,6 +30,11 @@ enum Command {
         #[clap(short = 'w')]
         write:bool,
         file:PathBuf
+    },
+    LsTree {
+        #[clap(long)]
+        name_only : bool,
+        tree_hash : String
     }
 }
 
@@ -43,7 +48,8 @@ struct Args {
 
 
 enum Kind {
-    Blob
+    Blob,
+    Tree
 }
 
 fn main() -> anyhow::Result<()> {
@@ -122,6 +128,7 @@ fn main() -> anyhow::Result<()> {
                 Kind::Blob => stdout
                     .write_all(&buf)
                     .context("write object contents to stdout")?,
+                _ => println!("Others not allowed")
             }
         },
         Command::HashObject { write, file } =>{
@@ -158,8 +165,87 @@ fn main() -> anyhow::Result<()> {
            };
 
            println!("{hash}");
+        },
+        Command::LsTree { name_only, tree_hash } => {
+            fn invoke(name_only :bool , tree_hash: &str) -> anyhow :: Result<()> {
+                let f = std::fs::File::open(format!(".git/objects/{}/{}",&tree_hash[..2],&tree_hash[2..])).context("open in .git/objects")?;
+                let z = ZlibDecoder::new(f);
+                let mut z = BufReader::new(z);
+                let mut buf = Vec::new();
+                z.read_until(0,&mut buf).context("read header from .git/objects")?;
+                
+                      // Extracting the header part
+                let header = String::from_utf8_lossy(&buf);
+                
+                //Eg:- header = blob 16\0Hello World
+                let Some((kind,size)) = header.split_once(' ') else {
+                    anyhow::bail!(
+                        ".git/objects file header did not start with a known type:"
+                    );
+                };
+
+                let kind = match kind {
+                    "blob" => Kind::Blob,
+                    "tree" => Kind::Tree,
+                    _ => anyhow::bail!("we do not yet know how to print a '{kind}'"),
+                };
+
+            // Trimming out the last zero 
+                let size = size.trim_matches(char::from(0)).trim().parse::<usize>()
+        .context(".git/objects file header has invalid size")?;
+                
+                let mut z = z.take( size as u64);
+            
+                match kind{
+                   Kind::Tree => {
+                    let mut buf = Vec::new();
+                    let mut hashbuf = [0;20];
+                    let stdout = std::io::stdout();
+
+                    let mut stdout = stdout.lock();
+
+                    loop {
+                        buf.clear();
+                        let n = z.read_until(0,&mut buf).context("read next tree object entry")?;
+
+                        if n == 0 {
+                            break;
+                        }
+
+                        z.read_exact(&mut hashbuf[..]).context("read tree entry object hash")?;
+
+                        let mode_and_name = CStr::from_bytes_with_nul(&buf).context("invalid tree entry")?;
+
+                        let mut bits = mode_and_name.to_bytes().splitn(2,|&b| b== b' ');
+                        let mode = bits.next().expect("split always yields once");
+                        let name = bits.next().ok_or_else(|| anyhow::anyhow!("tree entry has no file name"))?;
+
+                        if name_only {
+                            stdout.write_all(name).context("write tree entry name to stdout")?;
+                        } else {
+                            let mode = std::str::from_utf8(mode).context("mode is always valid utf-8")?;
+                            let hash = hex::encode(&hashbuf);
+                            write!(stdout,"{mode:0>6} {hash} ").context("write tree entry meta to stdout")?;
+                            stdout.write_all(name).context("write tree entry name to stdout")?;
+
+                        }
+
+                        writeln!(stdout,"").context("write newline to stdout")?;
+                   } 
+                }
+
+                   _ => anyhow::bail!("dont know how to handle this")
+
+
+                    
+                }
+                Ok(())
+                
+
         }
+        invoke(name_only,&tree_hash)?;
     }
+}
 
     Ok(())
 }
