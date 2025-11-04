@@ -421,21 +421,29 @@ fn main() -> anyhow::Result<()> {
 
             writeln!(commit, "")?;
             writeln!(commit,"{message}")?;
-
+            let tmp = "temporary";
             let hash = Object::<Cursor<Vec<u8>>> {
                 kind: Kind::Commit,
                 expected_size: commit.len() as u64,
                 reader: Cursor::new(commit.into_bytes()),
-            }.write(std::io::sink())?;
+            }  .write(std::fs::File::create(tmp).context("construct temporary file for commit")?)?;
 
+    let hash_hex = hex::encode(&hash);
 
-            println!("{}",hex::encode(hash));
+    // Move the file into .git/objects/<first2>/<rest>
+    fs::create_dir_all(format!(".git/objects/{}/", &hash_hex[..2]))
+        .context("create subdir of .git/objects")?;
+    fs::rename(
+        tmp,
+        format!(".git/objects/{}/{}", &hash_hex[..2], &hash_hex[2..]),
+    )
+    .context("move commit file into .git/objects")?;
 
-            
-            Ok(())
+    println!("{}", hash_hex);
+    Ok(())
         }
 
-        invoke(message, tree_hash, parent_hash);
+        invoke(message, tree_hash, parent_hash)?;
     }
 
 }
