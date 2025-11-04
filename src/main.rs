@@ -1,5 +1,4 @@
 mod object;
-
 use std::any::Any;
 use std::cmp::Ordering;
 use std::io::Cursor;
@@ -45,7 +44,14 @@ enum Command {
         name_only : bool,
         tree_hash : String
     },
-    WriteTree
+    WriteTree,
+    CommitTree {
+        #[clap(short = 'm')]
+        message : String,
+        #[clap(short = 'p')]
+        parent_hash : Option<String>,
+        tree_hash : String
+    }
 }
 
 #[derive(Parser)]
@@ -59,7 +65,8 @@ struct Args {
 
 enum Kind {
     Blob,
-    Tree
+    Tree,
+    Commit
 }
 
 fn main() -> anyhow::Result<()> {
@@ -387,6 +394,48 @@ fn main() -> anyhow::Result<()> {
         }
 
         invoke();
+    },
+    Command::CommitTree { message, parent_hash, tree_hash } => {
+        fn invoke(
+            message: String ,
+            tree_hash: String,
+            parent_hash: Option<String>
+        ) -> anyhow::Result<()> {
+            let mut commit = String::new();
+            use std::fmt::Write as FmtWrite;
+            writeln!(commit, "tree {}",tree_hash)?;
+
+            if let Some(parent_hash) = parent_hash {
+                writeln!(commit , "parent {parent_hash}")?;
+            }
+
+            writeln!(
+                commit,
+                "author Jon Gjengset <jon@thesquareplanet.com> 1709990458 +0100"
+            )?;
+
+            writeln!(
+                commit,
+                "commiter Jon Gjengset<jon@thesquareplanet.com> 1709990458 +0100"
+            )?;
+
+            writeln!(commit, "")?;
+            writeln!(commit,"{message}")?;
+
+            let hash = Object::<Cursor<Vec<u8>>> {
+                kind: Kind::Commit,
+                expected_size: commit.len() as u64,
+                reader: Cursor::new(commit.into_bytes()),
+            }.write(std::io::sink())?;
+
+
+            println!("{}",hex::encode(hash));
+
+            
+            Ok(())
+        }
+
+        invoke(message, tree_hash, parent_hash);
     }
 
 }
@@ -425,6 +474,7 @@ impl<R: Read> Object<R> {
         let kind_str = match self.kind {
             Kind::Blob => "blob",
             Kind::Tree => "tree",
+            Kind::Commit => "commit"
         };
 
         write!(writer, "{} ", kind_str)
